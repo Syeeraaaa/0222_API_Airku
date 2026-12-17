@@ -24,7 +24,8 @@ async function seed() {
 
 seed()
   .catch((err) => {
-    console.error('Seed gagal:', err.message);
+    const kode = (err.original && err.original.code) || err.code;
+    console.error('Seed gagal:', err.message || kode || err);
     process.exitCode = 1;
   })
   .finally(() => sequelize.close());

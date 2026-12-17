@@ -27,6 +27,6 @@ async function init() {
 }
 
 init().catch((err) => {
-  console.error('Gagal membuat skema:', err.message);
+  console.error('Gagal membuat skema:', err.message || err.code || err);
   process.exit(1);
 });
