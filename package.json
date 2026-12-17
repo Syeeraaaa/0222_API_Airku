@@ -1,5 +1,29 @@
 {
+  "name": "0222-api-airku",
+  "version": "1.0.0",
+  "description": "REST API AirKu - aplikasi pemesanan antar galon untuk depot air isi ulang",
+  "main": "src/index.js",
+  "private": true,
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "nodemon src/index.js",
+    "db:init": "node database/init.js",
+    "seed": "node database/seed.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
-    "init": "^0.1.2"
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^2.0.2",
+    "mysql2": "^3.11.5",
+    "sequelize": "^6.37.5"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
   }
 }
