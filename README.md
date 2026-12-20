@@ -1,10 +1,10 @@
 ## Progress Mingguan
 
-### Minggu 14 (17 Desember 2026)
+### Minggu 14 (17 Desember 2026 - 20 Desember 2026)
 
 - **Inisialisasi Repositori & Konfigurasi `.gitignore`** (`99f6ffa`, `111625e`, `02ab01f`): Membuat repositori `0222_API_Airku` dan menambahkan `.gitignore` untuk mengabaikan `node_modules/`, `.env`, `uploads/*`, `.DS_Store`, dan `Thumbs.db`.
 
-- **Skema Database MySQL** (`15e1e00`): Menambahkan `database/schema.sql` berisi 6 tabel sesuai SRS 6.1 (`user`, `alamat`, `produk`, `pesanan`, `langganan`, `refresh_token`) dengan `FOREIGN KEY`, `ENUM` status, `CHECK (jumlah >= 1)`, dan `ON DELETE RESTRICT` agar riwayat pesanan tidak terhapus.
+- **Skema Database MySQL** (`15e1e00`): Menambahkan `database/schema.sql` berisi 6 tabel (`user`, `alamat`, `produk`, `pesanan`, `langganan`, `refresh_token`) dengan `FOREIGN KEY`, `ENUM` status, `CHECK (jumlah >= 1)`, dan `ON DELETE RESTRICT` agar riwayat pesanan tidak terhapus.
 
 - **Konfigurasi Sequelize & Dependensi** (`2c6aed1`, `3a82aab`, `1960b0d`): Menambahkan `package.json`, `src/config/env.js` untuk membaca `.env` (aturan token 15 menit dan 7 hari), serta `src/config/db.js` untuk koneksi Sequelize ke MySQL. Menambahkan skrip `dev`, `db:init`, dan `seed`.
 
