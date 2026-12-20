@@ -4,6 +4,7 @@ const { createError } = require('../middleware/error');
 const validasi = require('../validations/alamatValidation');
 const h = require('../utils/helper');
 
+// Alamat harus ada dan milik pelanggan yang login
 async function alamatMilik(user, id, transaction) {
   const alamat = await Alamat.findByPk(id, { transaction });
   if (!alamat) throw createError(404, 'Alamat tidak ditemukan');
@@ -11,12 +12,14 @@ async function alamatMilik(user, id, transaction) {
   return alamat;
 }
 
+// Hanya satu alamat utama per pelanggan 
 async function jadikanUtama(userId, id, transaction) {
   await Alamat.update({ is_utama: false }, { where: { user_id: userId }, transaction });
   await Alamat.update({ is_utama: true }, { where: { id }, transaction });
 }
 
-// GET /alamat?search=&user_id=
+// GET /alamat?search=&user_id= 
+// Pelanggan: alamatnya sendiri. Admin: semua (bisa disaring per pelanggan).
 exports.getAll = h.handle(async (req, res) => {
   const { search, user_id: userId } = validasi.list(req.query);
 
@@ -29,8 +32,7 @@ exports.getAll = h.handle(async (req, res) => {
 
   const data = await Alamat.findAll({
     where,
-    attributes: { include: [[sequelize.col('user.nama'), 'nama_pelanggan']] },
-    include: [{ model: User, as: 'user', attributes: [] }],
+    include: [{ model: User, as: 'user', attributes: ['id', 'nama'] }], // pemilik alamat
     order: [
       ['is_utama', 'DESC'],
       ['id', 'DESC'],
@@ -39,7 +41,7 @@ exports.getAll = h.handle(async (req, res) => {
   h.kirim(res, 200, 'Daftar alamat berhasil diambil', data);
 });
 
-// POST /alamat (Pelanggan) 
+// POST /alamat (Pelanggan) - alamat pertama otomatis jadi alamat utama
 exports.create = h.handle(async (req, res) => {
   const { is_utama: isUtama, ...data } = validasi.simpan(req.body);
 
@@ -52,7 +54,7 @@ exports.create = h.handle(async (req, res) => {
   h.kirim(res, 201, 'Alamat berhasil ditambahkan', await Alamat.findByPk(id));
 });
 
-// PUT /alamat/:id (Pemilik) 
+// PUT /alamat/:id (Pemilik) - is_utama: true menjadikannya satu-satunya alamat utama
 exports.update = h.handle(async (req, res) => {
   const id = h.ambilId(req);
   const { is_utama: isUtama, ...data } = validasi.simpan(req.body);
@@ -65,7 +67,7 @@ exports.update = h.handle(async (req, res) => {
   h.kirim(res, 200, 'Alamat berhasil diperbarui', await Alamat.findByPk(id));
 });
 
-// DELETE /alamat/:id (Pemilik) 
+// DELETE /alamat/:id (Pemilik) -ditolak jika dipakai pesanan atau langganan
 exports.remove = h.handle(async (req, res) => {
   const id = h.ambilId(req);
 
@@ -82,6 +84,7 @@ exports.remove = h.handle(async (req, res) => {
     const wasUtama = alamat.is_utama;
     await alamat.destroy({ transaction: t });
 
+    // Kalau yang dihapus alamat utama, alamat terbaru jadi utama
     if (wasUtama) {
       const pengganti = await Alamat.findOne({ where: { user_id: req.user.id }, order: [['id', 'DESC']], transaction: t });
       if (pengganti) await jadikanUtama(req.user.id, pengganti.id, t);

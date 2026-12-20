@@ -42,8 +42,8 @@ exports.getById = h.handle(async (req, res) => {
     where: { user_id: id },
     attributes: {
       include: [
-        [sequelize.col('produk.nama'), 'nama_produk'],
-        [sequelize.col('alamat.label'), 'label_alamat'],
+      { model: Produk, as: 'produk', attributes: ['id', 'nama'] },
+      { model: Alamat, as: 'alamat', attributes: ['id', 'label'] },
       ],
     },
     include: [
