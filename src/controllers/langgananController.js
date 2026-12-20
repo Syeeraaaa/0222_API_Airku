@@ -1,47 +1,42 @@
 const { Op } = require('sequelize');
-const { sequelize, Langganan, Produk, Alamat, User } = require('../models');
+const { Langganan, Produk, Alamat, User } = require('../models');
 const { createError } = require('../middleware/error');
 const validasi = require('../validations/langgananValidation');
 const h = require('../utils/helper');
 
-const JATUH_TEMPO = `(\`Langganan\`.status = 'Aktif' AND \`Langganan\`.tanggal_mulai <= CURDATE()
-  AND (\`Langganan\`.frekuensi = 'harian' OR \`Langganan\`.hari = ELT(DAYOFWEEK(CURDATE()),
-  'Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu')))`;
-const SUDAH_DIPESAN = 'COALESCE(`Langganan`.terakhir_dipesan = CURDATE(), 0)';
+const NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
-const KOLOM_HITUNGAN = [
-  [sequelize.literal(JATUH_TEMPO), 'jatuh_tempo'],
-  [sequelize.literal(SUDAH_DIPESAN), 'sudah_dipesan_hari_ini'],
-];
-
-const OPSI_DETAIL = {
-  attributes: {
-    include: [
-      ...KOLOM_HITUNGAN,
-      [sequelize.col('user.nama'), 'nama_pelanggan'],
-      [sequelize.col('produk.nama'), 'nama_produk'],
-      [sequelize.col('produk.harga'), 'harga_produk'],
-      [sequelize.col('produk.foto'), 'foto_produk'],
-      [sequelize.col('produk.status'), 'status_produk'],
-      [sequelize.col('alamat.label'), 'label_alamat'],
-      [sequelize.col('alamat.alamat_lengkap'), 'alamat_lengkap'],
-    ],
-  },
-  include: [
-    { model: User, as: 'user', attributes: [] },
-    { model: Produk, as: 'produk', attributes: [] },
-    { model: Alamat, as: 'alamat', attributes: [] },
-  ],
-};
-
-function toResponse(langganan) {
-  const l = langganan.toJSON();
-  const jatuhTempo = Boolean(Number(l.jatuh_tempo));
-  const sudahDipesan = Boolean(Number(l.sudah_dipesan_hari_ini));
-  return { ...l, jatuh_tempo: jatuhTempo, sudah_dipesan_hari_ini: sudahDipesan, bisa_pesan: jatuhTempo && !sudahDipesan };
+// Tanggal hari ini dalam format YYYY-MM-DD (sesuai jam laptop/server)
+function hariIni() {
+  const d = new Date();
+  const dua = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${dua(d.getMonth() + 1)}-${dua(d.getDate())}`;
 }
 
-const detail = async (id) => toResponse(await Langganan.findByPk(id, OPSI_DETAIL));
+// Jatuh tempo hari ini (REQ-LGN-05):
+// status Aktif, tanggal mulai sudah lewat, dan (harian, atau mingguan dengan hari = hari ini)
+// bisa_pesan: jatuh tempo dan belum dipesan hari ini (tombol Pesan Sekarang tampil)
+function hitungJatuhTempo(langganan) {
+  const tanggal = hariIni();
+  const namaHariIni = NAMA_HARI[new Date().getDay()];
+  const jatuhTempo =
+    langganan.status === 'Aktif' &&
+    langganan.tanggal_mulai <= tanggal &&
+    (langganan.frekuensi === 'harian' || langganan.hari === namaHariIni);
+  const sudahDipesan = langganan.terakhir_dipesan === tanggal;
+  return { jatuh_tempo: jatuhTempo, sudah_dipesan_hari_ini: sudahDipesan, bisa_pesan: jatuhTempo && !sudahDipesan };
+}
+
+// Langganan + data pelanggan, produk, dan alamatnya
+const INCLUDE_DETAIL = [
+  { model: User, as: 'user', attributes: ['id', 'nama'] },
+  { model: Produk, as: 'produk', attributes: ['id', 'nama', 'harga', 'foto', 'status'] },
+  { model: Alamat, as: 'alamat', attributes: ['id', 'label', 'alamat_lengkap'] },
+];
+
+const toResponse = (langganan) => ({ ...langganan.toJSON(), ...hitungJatuhTempo(langganan) });
+
+const detail = async (id) => toResponse(await Langganan.findByPk(id, { include: INCLUDE_DETAIL }));
 
 async function langgananMilik(user, id) {
   const langganan = await Langganan.findByPk(id);
@@ -50,29 +45,26 @@ async function langgananMilik(user, id) {
   return langganan;
 }
 
-exports.KOLOM_HITUNGAN = KOLOM_HITUNGAN;
+// Dipakai juga oleh pesananController untuk tombol Pesan Sekarang
+exports.hariIni = hariIni;
+exports.hitungJatuhTempo = hitungJatuhTempo;
 
-// GET /langganan?search=&status= 
+// GET /langganan?search=&status= (REQ-LGN-02, REQ-LGN-06). Jatuh tempo tampil paling atas.
 exports.getAll = h.handle(async (req, res) => {
   const { search, status } = validasi.list(req.query);
 
   const where = {};
   if (req.user.role === 'pelanggan') where.user_id = req.user.id;
-  if (search) where['$produk.nama$'] = { [Op.like]: `%${search}%` };
+  if (search) where['$produk.nama$'] = { [Op.like]: `%${search}%` }; // cari nama produk
   if (status) where.status = status;
 
-  const data = await Langganan.findAll({
-    ...OPSI_DETAIL,
-    where,
-    order: [
-      [sequelize.literal('jatuh_tempo'), 'DESC'],
-      ['id', 'DESC'],
-    ],
-  });
-  h.kirim(res, 200, 'Daftar langganan berhasil diambil', data.map(toResponse));
+  const rows = await Langganan.findAll({ where, include: INCLUDE_DETAIL, order: [['id', 'DESC']] });
+  const data = rows.map(toResponse);
+  data.sort((a, b) => Number(b.jatuh_tempo) - Number(a.jatuh_tempo)); // yang jatuh tempo di atas
+  h.kirim(res, 200, 'Daftar langganan berhasil diambil', data);
 });
 
-// POST /langganan (Pelanggan) 
+// POST /langganan (Pelanggan) - REQ-LGN-01
 exports.create = h.handle(async (req, res) => {
   const data = validasi.create(req.body);
 
@@ -87,12 +79,13 @@ exports.create = h.handle(async (req, res) => {
   h.kirim(res, 201, 'Langganan berhasil dibuat', await detail(langganan.id));
 });
 
-// PUT /langganan/:id (Pemilik) 
+// PUT /langganan/:id (Pemilik) - REQ-LGN-03: ubah jumlah, jadwal, status. Field yang tidak dikirim tetap.
 exports.update = h.handle(async (req, res) => {
   const id = h.ambilId(req);
   const data = validasi.update(req.body);
   const langganan = await langgananMilik(req.user, id);
 
+  // Gabungkan frekuensi dan hari baru dengan yang lama, lalu cek lagi
   const frekuensi = data.frekuensi || langganan.frekuensi;
   let hari = 'hari' in data ? data.hari : langganan.hari;
   if (frekuensi === 'harian') hari = null;
@@ -104,7 +97,7 @@ exports.update = h.handle(async (req, res) => {
   h.kirim(res, 200, 'Langganan berhasil diperbarui', await detail(id));
 });
 
-// DELETE /langganan/:id (Pemilik)
+// DELETE /langganan/:id (Pemilik) - REQ-LGN-04: pesanan yang sudah dibuat tidak terpengaruh
 exports.remove = h.handle(async (req, res) => {
   const id = h.ambilId(req);
   const langganan = await langgananMilik(req.user, id);

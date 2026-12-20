@@ -1,32 +1,20 @@
+// Fitur 3.6 Manajemen Pesanan (CRUDS)
+// Semua perubahan stok dilakukan dalam satu transaksi (SRS 5.2).
 const { Op } = require('sequelize');
 const { sequelize, Pesanan, Produk, Alamat, Langganan, User } = require('../models');
 const { createError } = require('../middleware/error');
-const { KOLOM_HITUNGAN } = require('./langgananController');
+const { hariIni, hitungJatuhTempo } = require('./langgananController');
 const validasi = require('../validations/pesananValidation');
 const h = require('../utils/helper');
 
-const URUTAN = ['Menunggu', 'Diproses', 'Diantar', 'Selesai']; // urutan admin 
+const URUTAN = ['Menunggu', 'Diproses', 'Diantar', 'Selesai']; // urutan admin (REQ-PSN-05)
 
-// Data pesanan + nama pelanggan, produk, dan alamat tujuan
-const OPSI_DETAIL = {
-  attributes: {
-    include: [
-      [sequelize.col('user.nama'), 'nama_pelanggan'],
-      [sequelize.col('user.no_hp'), 'no_hp_pelanggan'],
-      [sequelize.col('produk.nama'), 'nama_produk'],
-      [sequelize.col('produk.jenis'), 'jenis_produk'],
-      [sequelize.col('produk.foto'), 'foto_produk'],
-      [sequelize.col('alamat.label'), 'label_alamat'],
-      [sequelize.col('alamat.alamat_lengkap'), 'alamat_lengkap'],
-      [sequelize.col('alamat.catatan'), 'catatan_alamat'],
-    ],
-  },
-  include: [
-    { model: User, as: 'user', attributes: [] },
-    { model: Produk, as: 'produk', attributes: [] },
-    { model: Alamat, as: 'alamat', attributes: [] },
-  ],
-};
+// Pesanan + data pelanggan, produk, dan alamat tujuan
+const INCLUDE_DETAIL = [
+  { model: User, as: 'user', attributes: ['id', 'nama', 'no_hp'] },
+  { model: Produk, as: 'produk', attributes: ['id', 'nama', 'jenis', 'foto'] },
+  { model: Alamat, as: 'alamat', attributes: ['id', 'label', 'alamat_lengkap', 'catatan'] },
+];
 
 // Tahapan untuk stepper di halaman detail (REQ-PSN-04), tanpa jam
 function riwayatStatus(status) {
@@ -40,13 +28,10 @@ function riwayatStatus(status) {
   return URUTAN.map((s, i) => ({ status: s, selesai: i <= posisi }));
 }
 
-const toResponse = (pesanan) => {
-  const p = pesanan.toJSON();
-  return { ...p, riwayat_status: riwayatStatus(p.status) };
-};
+const toResponse = (pesanan) => ({ ...pesanan.toJSON(), riwayat_status: riwayatStatus(pesanan.status) });
 
 async function detail(id) {
-  const pesanan = await Pesanan.findByPk(id, OPSI_DETAIL);
+  const pesanan = await Pesanan.findByPk(id, { include: INCLUDE_DETAIL });
   return pesanan ? toResponse(pesanan) : null;
 }
 
@@ -60,7 +45,7 @@ async function kunciPesanan(id, t) {
 const kembalikanStok = (pesanan, t) =>
   Produk.increment('stok', { by: pesanan.jumlah, where: { id: pesanan.produk_id }, transaction: t });
 
-// GET /pesanan?search=&status=&tanggal=YYYY-MM-DD 
+// GET /pesanan?search=&status=&tanggal=YYYY-MM-DD (REQ-PSN-03, REQ-PSN-09)
 // Pelanggan hanya melihat pesanannya, admin semua.
 exports.getAll = h.handle(async (req, res) => {
   const { search, status, tanggal } = validasi.list(req.query);
@@ -68,20 +53,24 @@ exports.getAll = h.handle(async (req, res) => {
   const where = {};
   if (req.user.role === 'pelanggan') where.user_id = req.user.id;
   if (status) where.status = status;
-  if (tanggal) where[Op.and] = [sequelize.where(sequelize.fn('DATE', sequelize.col('Pesanan.tanggal_pesan')), tanggal)];
   if (search) {
+    // cari berdasarkan nama pelanggan atau nama produk
     where[Op.or] = [{ '$user.nama$': { [Op.like]: `%${search}%` } }, { '$produk.nama$': { [Op.like]: `%${search}%` } }];
   }
 
-  const data = await Pesanan.findAll({
-    ...OPSI_DETAIL,
+  const rows = await Pesanan.findAll({
     where,
+    include: INCLUDE_DETAIL,
     order: [
       ['tanggal_pesan', 'DESC'],
       ['id', 'DESC'],
     ],
   });
-  h.kirim(res, 200, 'Daftar pesanan berhasil diambil', data.map(toResponse));
+
+  let data = rows.map(toResponse);
+  // Filter satu tanggal: tanggal_pesan berbentuk "2026-12-18 08:30:00"
+  if (tanggal) data = data.filter((p) => String(p.tanggal_pesan).startsWith(tanggal));
+  h.kirim(res, 200, 'Daftar pesanan berhasil diambil', data);
 });
 
 // GET /pesanan/:id (pemilik atau admin)
@@ -94,7 +83,7 @@ exports.getById = h.handle(async (req, res) => {
   h.kirim(res, 200, 'Detail pesanan berhasil diambil', pesanan);
 });
 
-// POST /pesanan (Pelanggan)
+// POST /pesanan (Pelanggan) - REQ-PSN-01, REQ-PSN-02
 // Pesanan biasa: { produk_id, jumlah, alamat_id, catatan? }
 // Pesan Sekarang (REQ-LGN-05): { langganan_id, catatan? }
 exports.create = h.handle(async (req, res) => {
@@ -105,18 +94,15 @@ exports.create = h.handle(async (req, res) => {
     let langganan = null;
 
     if (data.langganan_id) {
-      langganan = await Langganan.findByPk(data.langganan_id, {
-        attributes: { include: KOLOM_HITUNGAN },
-        transaction: t,
-        lock: t.LOCK.UPDATE,
-      });
+      langganan = await Langganan.findByPk(data.langganan_id, { transaction: t, lock: t.LOCK.UPDATE });
       if (!langganan) throw createError(404, 'Langganan tidak ditemukan');
       if (langganan.user_id !== req.user.id) throw createError(403, 'Anda tidak memiliki akses ke langganan ini');
       if (langganan.status !== 'Aktif') throw createError(400, 'Langganan tidak berstatus Aktif');
-      if (!Number(langganan.get('jatuh_tempo'))) throw createError(400, 'Langganan belum jatuh tempo hari ini');
-      if (Number(langganan.get('sudah_dipesan_hari_ini'))) {
-        throw createError(400, 'Pesanan dari langganan ini sudah dibuat hari ini');
-      }
+
+      const cek = hitungJatuhTempo(langganan);
+      if (!cek.jatuh_tempo) throw createError(400, 'Langganan belum jatuh tempo hari ini');
+      if (cek.sudah_dipesan_hari_ini) throw createError(400, 'Pesanan dari langganan ini sudah dibuat hari ini');
+
       produkId = langganan.produk_id;
       jumlah = langganan.jumlah;
       alamatId = langganan.alamat_id;
@@ -150,16 +136,15 @@ exports.create = h.handle(async (req, res) => {
       { transaction: t },
     );
 
-    if (langganan) {
-      await Langganan.update({ terakhir_dipesan: sequelize.fn('CURDATE') }, { where: { id: langganan.id }, transaction: t });
-    }
+    // Catat bahwa langganan ini sudah dipesan hari ini
+    if (langganan) await langganan.update({ terakhir_dipesan: hariIni() }, { transaction: t });
     return pesanan.id;
   });
 
   h.kirim(res, 201, 'Pesanan berhasil dibuat', await detail(id));
 });
 
-// PATCH /pesanan/:id/status
+// PATCH /pesanan/:id/status - REQ-PSN-05, REQ-PSN-06, REQ-PSN-07
 // Admin: maju satu tahap (Menunggu -> Diproses -> Diantar -> Selesai), foto bukti opsional saat Selesai.
 // Pelanggan: hanya { "status": "Dibatalkan" } untuk pesanannya yang masih Menunggu.
 exports.updateStatus = h.handle(async (req, res) => {
@@ -199,7 +184,7 @@ exports.updateStatus = h.handle(async (req, res) => {
   h.kirim(res, 200, data.status === 'Dibatalkan' ? 'Pesanan berhasil dibatalkan' : 'Status pesanan berhasil diperbarui', data);
 });
 
-// DELETE /pesanan/:id (Admin)
+// DELETE /pesanan/:id (Admin) - REQ-PSN-08: hanya status Menunggu (stok kembali) atau Dibatalkan
 exports.remove = h.handle(async (req, res) => {
   const id = h.ambilId(req);
   await sequelize.transaction(async (t) => {
