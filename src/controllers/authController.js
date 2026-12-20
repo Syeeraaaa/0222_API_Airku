@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { Op } = require('sequelize');
 const config = require('../config/env');
-const { sequelize, User, RefreshToken } = require('../models');
+const { User, RefreshToken } = require('../models');
 const { createError } = require('../middleware/error');
 const validasi = require('../validations/authValidation');
 const h = require('../utils/helper');
@@ -44,12 +44,12 @@ exports.login = h.handle(async (req, res) => {
   if (!cocok) throw createError(401, 'Email atau password salah');
 
   const refreshToken = crypto.randomBytes(48).toString('hex');
-  await RefreshToken.destroy({ where: { user_id: user.id, expires_at: { [Op.lte]: sequelize.fn('NOW') } } });
-  await RefreshToken.create({
-    user_id: user.id,
-    token: hashToken(refreshToken),
-    expires_at: sequelize.literal(`DATE_ADD(NOW(), INTERVAL ${Number(config.jwt.refreshExpiresDays)} DAY)`),
-  });
+  const sekarang = new Date();
+  const kedaluwarsa = new Date(sekarang.getTime() + config.jwt.refreshExpiresDays * 24 * 60 * 60 * 1000); // 7 hari lagi
+
+  // Bersihkan token lama yang sudah kedaluwarsa, lalu simpan yang baru
+  await RefreshToken.destroy({ where: { user_id: user.id, expires_at: { [Op.lte]: sekarang } } });
+  await RefreshToken.create({ user_id: user.id, token: hashToken(refreshToken), expires_at: kedaluwarsa });
 
   h.kirim(res, 200, 'Login berhasil', {
     access_token: buatAccessToken(user),
@@ -63,7 +63,7 @@ exports.refresh = h.handle(async (req, res) => {
   const refreshToken = validasi.refreshToken(req.body);
 
   const rt = await RefreshToken.findOne({
-    where: { token: hashToken(refreshToken), expires_at: { [Op.gt]: sequelize.fn('NOW') } },
+        where: { token: hashToken(refreshToken), expires_at: { [Op.gt]: new Date() } },
     include: [{ model: User, as: 'user' }],
   });
   const user = rt && rt.user;
