@@ -1,5 +1,9 @@
 ## Progress Mingguan
 
+### Minggu 16 (29 Desember 2026)
+
+- **Perbaikan Detail Pelanggan** (`b22e64a`): Memperbaiki `GET /pelanggan/:id` di `pelangganController.js` yang gagal dengan error `attr.includes is not a function` karena sisa `attributes: { include: [...] }` setelah refactor `sequelize.col`. Data produk (`id`, `nama`) dan alamat (`id`, `label`) pada riwayat pesanan kini diambil langsung lewat `include`, sehingga halaman Detail Pelanggan, Ubah Pelanggan, dan Hapus Pelanggan di aplikasi Android berjalan normal.
+
 ### Minggu 14 (17 Desember 2026 - 20 Desember 2026)
 
 - **Inisialisasi Repositori & Konfigurasi `.gitignore`** (`99f6ffa`, `111625e`, `02ab01f`): Membuat repositori `0222_API_Airku` dan menambahkan `.gitignore` untuk mengabaikan `node_modules/`, `.env`, `uploads/*`, `.DS_Store`, dan `Thumbs.db`.
@@ -32,10 +36,12 @@
 
 - **Routing & Entry Point Server** (`bd90cd3`, `56595d8`): Menambahkan `routes/index.js` yang mendaftarkan seluruh endpoint sesuai tabel SRS 4.4 dengan middleware `authenticate` dan `authorize`, serta `src/index.js` sebagai entry point server (Express, CORS, folder statis `/uploads`, endpoint `/health`, dan error handler).
 
-- **Dokumentasi README & Folder Uploads** (`eb2f717`, `691deb0`, `8fa4f79`): Menambahkan `README.md` berisi progress mingguan, merevisi rentang tanggal Minggu 14 dan detail skema database, serta menambahkan `uploads/.gitkeep` agar folder penyimpanan foto ikut ter-commit tanpa menyertakan file foto.
+- **Dokumentasi README & Folder Uploads** (`eb2f717`, `691deb0`, `8fa4f79`, `26e7a67`): Menambahkan `README.md` berisi progress mingguan, merevisi rentang tanggal Minggu 14 dan detail skema database, memperbarui progress dengan commit terbaru, serta menambahkan `uploads/.gitkeep` agar folder penyimpanan foto ikut ter-commit tanpa menyertakan file foto.
 
 - **Refactor Relasi Data dengan `include` Sequelize** (`cb29753`): Mengganti `sequelize.col` pada `alamatController.js` dan `pelangganController.js` dengan `include` biasa, sehingga data relasi tampil bersarang (misalnya `user.nama`, `produk.nama`, `alamat.label`).
 
 - **Perhitungan Jatuh Tempo & Filter Tanggal dengan JavaScript** (`1d59108`): Memindahkan perhitungan jatuh tempo langganan ke fungsi `hitungJatuhTempo()` dan `hariIni()` di `langgananController.js`, mengganti `sequelize.literal` dengan logika JavaScript, serta mengubah filter tanggal di `pesananController.js` menjadi filter JavaScript (`startsWith`) tanpa `sequelize.fn`.
 
 - **Penyederhanaan Masa Berlaku Refresh Token** (`386d2f1`): Mengganti `sequelize.fn('NOW')` dan `sequelize.literal('DATE_ADD(...)')` di `authController.js` dengan objek `Date` JavaScript untuk menghitung masa berlaku refresh token 7 hari dan membersihkan token yang sudah kedaluwarsa.
+
+-  **Contoh File Environment** (`85e6213`): Menambahkan `.env.example` berisi daftar variabel yang dibutuhkan (port server, koneksi database, secret JWT, dan data akun admin untuk seed) tanpa nilai rahasia asli, sebagai panduan membuat file `.env`.
