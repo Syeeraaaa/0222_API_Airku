@@ -27,7 +27,7 @@ exports.getAll = h.handle(async (req, res) => {
   h.kirim(res, 200, 'Daftar pelanggan berhasil diambil', data.map(h.userResponse));
 });
 
-// GET /pelanggan/:id (Admin) 
+// GET /pelanggan/:id (Admin)
 exports.getById = h.handle(async (req, res) => {
   const id = h.ambilId(req);
   const user = await cariPelanggan(id);
@@ -40,15 +40,9 @@ exports.getById = h.handle(async (req, res) => {
   });
   const pesanan = await Pesanan.findAll({
     where: { user_id: id },
-    attributes: {
-      include: [
+    include: [
       { model: Produk, as: 'produk', attributes: ['id', 'nama'] },
       { model: Alamat, as: 'alamat', attributes: ['id', 'label'] },
-      ],
-    },
-    include: [
-      { model: Produk, as: 'produk', attributes: [] },
-      { model: Alamat, as: 'alamat', attributes: [] },
     ],
     order: [
       ['tanggal_pesan', 'DESC'],
